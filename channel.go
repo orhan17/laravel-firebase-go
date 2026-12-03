@@ -139,6 +139,9 @@ func send(ctx context.Context, route string, m Message) error {
 	for batch := range chunk(tokens, MaxTokens) {
 		message := m.message()
 		res, err := client.SendEachForMulticast(ctx, &messaging.MulticastMessage{
+			// Apps get registration tokens from the FCM SDKs, which the
+			// SDK's FIDs, Firebase Installation IDs, are not.
+			//lint:ignore SA1019 the routes are registration tokens, not FIDs
 			Tokens:       batch,
 			Data:         message.Data,
 			Notification: message.Notification,
