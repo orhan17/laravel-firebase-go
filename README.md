@@ -188,6 +188,10 @@ To test against Firebase itself, run the [Firebase Emulator Suite](https://fireb
 - **Cache and logging settings:** the SDK caches Google's public keys in memory on its own and logs through its HTTP client, so there are no cache store, HTTP log or debug log settings.
 - **Added:** the `fcm` notification channel and the ID token middleware, which the Laravel package leaves to other packages.
 
+## Contributing
+
+Contributions are welcome, from bug reports to the features of the Laravel package that aren't ported yet. If you use the package and miss something, open an issue or send a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the checks.
+
 ## License
 
 MIT. See [LICENSE.md](LICENSE.md).
