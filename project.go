@@ -38,17 +38,28 @@ type Project struct {
 	remoteConfig lazy[*remoteconfig.Client]
 }
 
-// lazy is a value created once, on first use.
+// lazy is a value created on first use. A failed creation isn't kept, so a
+// credentials file mounted late or a network blip doesn't break the client
+// until the app restarts: the next call tries again.
 type lazy[T any] struct {
-	once  sync.Once
+	mu    sync.Mutex
 	value T
-	err   error
+	ok    bool
 }
 
 func (l *lazy[T]) get(create func() (T, error)) (T, error) {
-	l.once.Do(func() { l.value, l.err = create() })
+	l.mu.Lock()
+	defer l.mu.Unlock()
 
-	return l.value, l.err
+	if !l.ok {
+		value, err := create()
+		if err != nil {
+			return value, err
+		}
+		l.value, l.ok = value, true
+	}
+
+	return l.value, nil
 }
 
 // ProjectNamed returns the project configured under name, or the default
@@ -80,7 +91,7 @@ func (p *Project) App(ctx context.Context) (*sdk.App, error) {
 			return nil, err
 		}
 
-		return sdk.NewApp(context.WithoutCancel(ctx), &sdk.Config{
+		return sdk.NewApp(clientContext(ctx), &sdk.Config{
 			ProjectID:     projectID,
 			DatabaseURL:   p.cfg.DatabaseURL,
 			StorageBucket: p.cfg.StorageBucket,
@@ -146,9 +157,7 @@ func (p *Project) RemoteConfig(ctx context.Context) (*remoteconfig.Client, error
 	return component(ctx, p, &p.remoteConfig, (*sdk.App).RemoteConfig)
 }
 
-// component creates a service's client from the project's app once. The
-// client outlives the request that first asked for it, so it doesn't take
-// the request's cancellation.
+// component creates a service's client from the project's app once.
 func component[T any](ctx context.Context, p *Project, l *lazy[T], create func(app *sdk.App, ctx context.Context) (T, error)) (T, error) {
 	return l.get(func() (T, error) {
 		var zero T
@@ -157,7 +166,7 @@ func component[T any](ctx context.Context, p *Project, l *lazy[T], create func(a
 			return zero, err
 		}
 
-		client, err := create(app, context.WithoutCancel(ctx))
+		client, err := create(app, clientContext(ctx))
 		if err != nil {
 			return zero, fmt.Errorf("firebase: the %s project: %w", p.name, err)
 		}
@@ -266,4 +275,12 @@ func withDefault[T any](ctx context.Context, get func(p *Project, ctx context.Co
 	}
 
 	return get(project, ctx)
+}
+
+// clientContext is the context the SDK's clients are created with. They
+// outlive the request that first asks for them and refresh their tokens
+// with it, so it has neither the request's cancellation nor its values,
+// such as its trace span or the request scope.
+func clientContext(context.Context) context.Context {
+	return context.Background()
 }

@@ -9,6 +9,7 @@ import (
 
 	"firebase.google.com/go/v4/messaging"
 
+	"go.laravel.com"
 	"go.laravel.com/notification"
 )
 
@@ -27,11 +28,11 @@ var Channel = notification.NewChannel("fcm", route, send)
 const MaxTokens = 500
 
 // route is the notifiable's tokens joined by newlines, because a route must
-// be comparable, so it can't be a slice.
+// be comparable, so it can't be a slice. A token stored twice gets one push.
 func route(n Notifiable) string {
 	tokens := make([]string, 0, len(n.FCMTokens()))
 	for _, token := range n.FCMTokens() {
-		if token = strings.TrimSpace(token); token != "" {
+		if token = strings.TrimSpace(token); token != "" && !slices.Contains(tokens, token) {
 			tokens = append(tokens, token)
 		}
 	}
@@ -43,7 +44,7 @@ const topicPrefix = "/topics/"
 
 // Topic is the route of a topic's subscribers, for on-demand notifications:
 //
-//	notification.Send(ctx, notification.Routes{"fcm": firebase.Topic("news")}, notifications.Released{})
+//	notification.Send(ctx, notifications.Released{}, notification.Routes{"fcm": firebase.Topic("news")})
 func Topic(name string) string {
 	return topicPrefix + name
 }
@@ -75,7 +76,10 @@ type Message struct {
 var reservedKeys = []string{"from", "notification", "message_type"}
 
 // Validate checks the message when the notification is built, so a message
-// FCM would refuse fails in the code that sends it, not on the queue worker.
+// without content or with a reserved data key fails in the code that sends
+// it, not on the queue worker. The Admin SDK checks the platform options,
+// such as colors and TTLs, before it sends; what it refuses fails the send
+// with an error that queued notifications don't retry.
 func (m Message) Validate() error {
 	if m.Title == "" && m.Body == "" && len(m.Data) == 0 && m.Android == nil && m.APNS == nil && m.Webpush == nil {
 		return errors.New("firebase: an FCM message needs a title, a body or data")
@@ -109,9 +113,11 @@ func (m Message) message() *messaging.Message {
 }
 
 // send pushes message to the route's devices, MaxTokens at a time, or to its
-// topic. Tokens FCM reports as no longer valid go to Config.InvalidToken.
-// When other sends fail, send returns a *SendError, and a queued notification
-// retries, which pushes again to the devices that got it.
+// topic. Tokens FCM reports as no longer valid go to Config.InvalidToken,
+// whose errors are reported rather than returned: the pushes went out, and
+// the token comes back with the next send. When other pushes fail, send
+// returns a *SendError, and a queued notification retries, which pushes
+// again to the devices that got it.
 func send(ctx context.Context, route string, m Message) error {
 	project, err := ProjectNamed(ctx, m.Project)
 	if err != nil {
@@ -125,7 +131,13 @@ func send(ctx context.Context, route string, m Message) error {
 	if topic, ok := strings.CutPrefix(route, topicPrefix); ok {
 		message := m.message()
 		message.Topic = topic
-		if _, err := client.Send(ctx, message); err != nil {
+		// SendEach returns an error only for a message it refuses before
+		// sending, and FCM's answer in the response.
+		res, err := client.SendEach(ctx, []*messaging.Message{message})
+		if err != nil {
+			return &InvalidMessageError{Err: err}
+		}
+		if err := res.Responses[0].Error; err != nil {
 			return &SendError{Failures: []Failure{{Recipient: route, Err: err}}}
 		}
 
@@ -151,7 +163,8 @@ func send(ctx context.Context, route string, m Message) error {
 			FCMOptions:   message.FCMOptions,
 		})
 		if err != nil {
-			return err
+			// Every batch is the same message, so none would be sent.
+			return &InvalidMessageError{Err: err}
 		}
 
 		for i, response := range res.Responses {
@@ -160,7 +173,7 @@ func send(ctx context.Context, route string, m Message) error {
 			case invalid(response.Error):
 				if invalidToken != nil {
 					if err := invalidToken(ctx, batch[i]); err != nil {
-						return err
+						laravel.Report(ctx, &HookError{Token: mask(batch[i]), Err: err})
 					}
 				}
 			default:
@@ -203,6 +216,49 @@ func mask(token string) string {
 	}
 
 	return "…" + token[len(token)-6:]
+}
+
+// HookError is the error of Config.InvalidToken for a token, which the send
+// reports. Token is the token's last characters.
+type HookError struct {
+	Token string
+	Err   error
+}
+
+func (e *HookError) Error() string {
+	return fmt.Sprintf("firebase: the InvalidToken hook for %s: %v", e.Token, e.Err)
+}
+
+func (e *HookError) Unwrap() error {
+	return e.Err
+}
+
+// Is reports whether target is a *HookError for the same token, so
+// errors.Is finds the report of a token.
+func (e *HookError) Is(target error) bool {
+	t, ok := target.(*HookError)
+
+	return ok && t.Token == e.Token
+}
+
+// InvalidMessageError is the error of a message the Admin SDK refused before
+// sending it, such as an Android color that isn't #RRGGBB or a malformed
+// topic name. Retrying can't help, so queued notifications don't.
+type InvalidMessageError struct {
+	Err error
+}
+
+func (e *InvalidMessageError) Error() string {
+	return "firebase: FCM would refuse the message: " + e.Err.Error()
+}
+
+func (e *InvalidMessageError) Unwrap() error {
+	return e.Err
+}
+
+// Permanent reports true: the message is refused, whenever it is sent.
+func (e *InvalidMessageError) Permanent() bool {
+	return true
 }
 
 // SendError is the error of a send in which some pushes failed. Pushes to

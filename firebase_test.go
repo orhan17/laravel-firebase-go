@@ -42,13 +42,15 @@ func TestTheEnvironmentConfiguresTheAppProject(t *testing.T) {
 	}
 }
 
-func TestGoogleApplicationCredentialsIsTheFallback(t *testing.T) {
+// GOOGLE_APPLICATION_CREDENTIALS is left to the SDK, which accepts any kind
+// of credentials there, not only a service account key.
+func TestGoogleApplicationCredentialsIsLeftToTheSDK(t *testing.T) {
 	pkg := firebase.New()
 	laraveltest.New(t, laravel.Options{Packages: []laravel.Package{pkg}}, laraveltest.Env(map[string]string{
 		"GOOGLE_APPLICATION_CREDENTIALS": "/etc/gcp/key.json",
 	}))
 
-	if got := pkg.Config().Projects[firebase.DefaultProject].Credentials; got != "/etc/gcp/key.json" {
+	if got := pkg.Config().Projects[firebase.DefaultProject].Credentials; got != "" {
 		t.Errorf("got %q", got)
 	}
 }

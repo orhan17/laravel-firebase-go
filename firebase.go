@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -20,6 +21,9 @@ import (
 
 // DefaultProject is the name of the project the environment configures.
 const DefaultProject = "app"
+
+// emulatorHost is the variable that points the SDK at the Auth emulator.
+const emulatorHost = "FIREBASE_AUTH_EMULATOR_HOST"
 
 // Config is the package's configuration. Register fills it from the
 // environment, then applies the functions passed to [New].
@@ -41,9 +45,11 @@ type Config struct {
 // ProjectConfig configures one Firebase project.
 type ProjectConfig struct {
 	// Credentials is a service account key: the path of its JSON file,
-	// relative to the application's root, or the JSON itself. Without
-	// it, the SDK uses Google's Application Default Credentials.
-	// FIREBASE_CREDENTIALS or GOOGLE_APPLICATION_CREDENTIALS set it.
+	// relative to the application's root, or the JSON itself.
+	// FIREBASE_CREDENTIALS sets it. Without it, the SDK uses Google's
+	// Application Default Credentials, which GOOGLE_APPLICATION_CREDENTIALS
+	// can point at any kind of credentials file, such as workload identity
+	// federation's.
 	Credentials string
 	// ProjectID is the Firebase project's ID. It defaults to the one in
 	// the credentials. FIREBASE_PROJECT_ID sets it.
@@ -85,7 +91,7 @@ func (f *Firebase) Register(app *laravel.Registrar) error {
 		Default: env.String("FIREBASE_PROJECT", DefaultProject),
 		Projects: map[string]ProjectConfig{
 			DefaultProject: {
-				Credentials:       env.String("FIREBASE_CREDENTIALS", env.String("GOOGLE_APPLICATION_CREDENTIALS", "")),
+				Credentials:       env.String("FIREBASE_CREDENTIALS", ""),
 				ProjectID:         env.String("FIREBASE_PROJECT_ID", ""),
 				DatabaseURL:       env.String("FIREBASE_DATABASE_URL", ""),
 				StorageBucket:     env.String("FIREBASE_STORAGE_DEFAULT_BUCKET", ""),
@@ -96,6 +102,12 @@ func (f *Firebase) Register(app *laravel.Registrar) error {
 	}
 	for _, configure := range f.configure {
 		configure(&cfg)
+	}
+
+	// With the emulator's address set, the SDK accepts unsigned ID tokens,
+	// so a leaked variable would let anyone in as any user.
+	if app.Config().App.Env == config.Production && (os.Getenv(emulatorHost) != "" || env.String(emulatorHost, "") != "") {
+		return fmt.Errorf("firebase: %s is set in production, where it would accept unsigned ID tokens", emulatorHost)
 	}
 
 	if _, ok := cfg.Projects[cfg.Default]; !ok {

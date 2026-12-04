@@ -127,17 +127,18 @@ func TestInvalidTokensGoToTheHook(t *testing.T) {
 	}
 }
 
-func TestTheHooksErrorFailsTheSend(t *testing.T) {
+func TestTheHooksErrorIsReportedNotReturned(t *testing.T) {
 	f := newFakeFirebase(t)
 	f.answers["gone-"] = fcmError(http.StatusNotFound, "NOT_FOUND", "UNREGISTERED")
+	hookErr := errors.New("database is down")
 	client := newApp(t, f, func(cfg *firebase.Config) {
-		cfg.InvalidToken = func(context.Context, string) error { return errors.New("database is down") }
+		cfg.InvalidToken = func(context.Context, string) error { return hookErr }
 	})
 
-	err := notification.Send(client.Context(), Push{firebase.Message{Title: "Hi"}}, &Phone{Tokens: []string{"gone-token"}})
-	if err == nil || !strings.Contains(err.Error(), "database is down") {
-		t.Errorf("want the hook's error, got %v", err)
+	if err := notification.Send(client.Context(), Push{firebase.Message{Title: "Hi"}}, &Phone{Tokens: []string{"gone-token"}}); err != nil {
+		t.Errorf("want no error, got %v", err)
 	}
+	client.AssertReported(hookErr)
 }
 
 func TestFailedPushesReturnASendErrorWithoutTheTokens(t *testing.T) {
