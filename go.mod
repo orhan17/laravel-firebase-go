@@ -5,7 +5,7 @@ go 1.27
 require (
 	cloud.google.com/go/firestore v1.29.2
 	firebase.google.com/go/v4 v4.23.0
-	go.laravel.com v0.1.1
+	go.laravel.com v0.3.0
 	google.golang.org/api v0.311.0
 )
 

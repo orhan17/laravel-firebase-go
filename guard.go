@@ -14,12 +14,12 @@ import (
 
 // FindUser returns the application's user that a verified Firebase ID token
 // belongs to, or nil when there is none.
-type FindUser[U any] func(ctx context.Context, token *auth.Token) (*U, error)
+type FindUser[U laravelauth.Authenticatable] func(ctx context.Context, token *auth.Token) (*U, error)
 
 // ByUID finds the user whose column holds the token's Firebase UID:
 //
 //	firebase.Authenticate(firebase.ByUID[models.User]("firebase_uid"))
-func ByUID[U any](column string) FindUser[U] {
+func ByUID[U laravelauth.Authenticatable](column string) FindUser[U] {
 	return func(ctx context.Context, token *auth.Token) (*U, error) {
 		user, err := model.Query[U]().WhereEq(column, token.UID).First(ctx)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -42,11 +42,11 @@ func ByUID[U any](column string) FindUser[U] {
 // A request with a session user passes as it is. A request without a valid
 // token, or whose token belongs to no user, gets a 401. After it, r.User
 // returns the user and [IDToken] the verified token with its claims.
-func Authenticate[U any](find FindUser[U]) web.Middleware {
+func Authenticate[U laravelauth.Authenticatable](find FindUser[U]) web.Middleware {
 	return authenticate[U]{find: find}
 }
 
-type authenticate[U any] struct {
+type authenticate[U laravelauth.Authenticatable] struct {
 	find FindUser[U]
 }
 
