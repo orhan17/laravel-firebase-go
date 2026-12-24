@@ -78,7 +78,7 @@ func (u User) FCMTokens() []string {
 Then add a `firebase.Message` to your notification's channels:
 
 ```go
-func (n InvoicePaid) Messages(user *models.User) (notification.Messages, error) {
+func (n InvoicePaid) Messages(ctx context.Context, user *models.User) (notification.Messages, error) {
 	return notification.Messages{
 		Channels: []any{
 			firebase.Message{
@@ -127,7 +127,7 @@ When FCM refused every failed push for the message itself, or for the project's 
 
 ## Authenticating mobile apps
 
-A mobile app signed in with Firebase sends its ID token in the `Authorization` header. `firebase.Authenticate` verifies it and finds the application's user for it. The user model implements `auth.Authenticatable`, as Laravel Go v0.3.0 asks of every user model:
+A mobile app signed in with Firebase sends its ID token in the `Authorization` header. `firebase.Authenticate` verifies it and finds the application's user for it. The user model implements `auth.Authenticatable`, as Laravel Go asks of every user model:
 
 ```go
 route.Middleware(firebase.Authenticate(firebase.ByUID[models.User]("firebase_uid"))).Group(func(route *routing.Router) {

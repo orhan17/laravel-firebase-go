@@ -71,7 +71,7 @@ type Push struct {
 	Message firebase.Message
 }
 
-func (p Push) Messages(*Phone) (notification.Messages, error) {
+func (p Push) Messages(context.Context, *Phone) (notification.Messages, error) {
 	return notification.Messages{Channels: []any{p.Message}}, nil
 }
 
@@ -80,7 +80,7 @@ type Broadcast struct {
 	Message firebase.Message
 }
 
-func (b Broadcast) Messages(notification.Routes) (notification.Messages, error) {
+func (b Broadcast) Messages(context.Context, notification.Routes) (notification.Messages, error) {
 	return notification.Messages{Channels: []any{b.Message}}, nil
 }
 
